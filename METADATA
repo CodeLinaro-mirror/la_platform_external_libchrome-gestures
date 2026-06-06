@@ -6,7 +6,7 @@ third_party {
     type: GIT
     value: "https://chromium.googlesource.com/chromiumos/platform/gestures/"
   }
-  version: "b1640b40fe62f9ae9a991e8a4674ee9e991dbc99"
-  last_upgrade_date { year: 2024 month: 8 day: 30  }
+  version: "827e62907b9b732444b67f26bf4759610effb90a"
+  last_upgrade_date { year: 2026 month: 2 day: 11  }
   license_type: NOTICE
 }
