@@ -1,9 +1,7 @@
-djkurtz@chromium.org
 hbarnor@chromium.org
 hcutts@chromium.org
 jingyliang@chromium.org
-jora@google.com
 kenalba@google.com
 seobrien@chromium.org
 
-per-file Android.bp=benm@chromium.org,hcutts@chromium.org
+per-file Android.bp=hcutts@chromium.org
