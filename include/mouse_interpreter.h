@@ -18,6 +18,7 @@ class MouseInterpreter : public Interpreter, public PropertyDelegate {
   FRIEND_TEST(MouseInterpreterTest, SimpleTest);
   FRIEND_TEST(MouseInterpreterTest, HighResolutionVerticalScrollTest);
   FRIEND_TEST(MouseInterpreterTest, ScrollAccelerationOnAndOffTest);
+  FRIEND_TEST(MouseInterpreterTest, UnacceleratedScrollSensitivityTest);
   FRIEND_TEST(MouseInterpreterTest, JankyScrollTest);
   FRIEND_TEST(MouseInterpreterTest, WheelTickReportingHighResTest);
   FRIEND_TEST(MouseInterpreterTest, WheelTickReportingLowResTest);

@@ -209,6 +209,52 @@ TEST(MouseInterpreterTest, ScrollAccelerationOnAndOffTest) {
   EXPECT_EQ(offset_when_acceleration_off, gs->details.scroll.dy);
 }
 
+TEST(MouseInterpreterTest, UnacceleratedScrollSensitivityTest) {
+  HardwareProperties hwprops = make_hwprops_for_mouse(1, 0);
+  MouseInterpreter mi(nullptr, nullptr);
+  TestInterpreterWrapper wrapper(&mi, &hwprops);
+
+  mi.output_mouse_wheel_gestures_.val_ = true;
+  mi.hi_res_scrolling_.val_ = false;
+  mi.scroll_acceleration_.val_ = false;
+
+  // Expected scroll offset for a single wheel notch at each scroll
+  // sensitivity. Out-of-range sensitivities are clamped to the nearest level.
+  const struct {
+    int sensitivity;
+    float expected_offset;
+  } test_cases[] = {
+    {  1,  20.0 },
+    {  2,  36.0 },
+    {  3,  72.0 },
+    {  4, 144.0 },
+    {  5, 288.0 },
+    {  0,  20.0 },
+    { -1,  20.0 },
+    {  6, 288.0 },
+    { 24, 288.0 },
+  };
+
+  stime_t timestamp = 200000;
+  for (const auto& test_case : test_cases) {
+    SCOPED_TRACE(::testing::Message()
+                 << "scroll sensitivity: " << test_case.sensitivity);
+    mi.scroll_sensitivity_.val_ = test_case.sensitivity;
+
+    // One notch of a low-resolution vertical wheel. REL_WHEEL is inverted, so
+    // a negative wheel value produces a positive offset.
+    HardwareState hwstate =
+        { timestamp, 0, 0, 0, nullptr, 0, 0, -1, 0, 0, 0.0 };
+    timestamp += 0.1;
+
+    Gesture* gs = wrapper.SyncInterpret(hwstate, nullptr);
+    ASSERT_NE(nullptr, gs);
+    EXPECT_EQ(kGestureTypeMouseWheel, gs->type);
+    EXPECT_EQ(0, gs->details.wheel.dx);
+    EXPECT_FLOAT_EQ(test_case.expected_offset, gs->details.wheel.dy);
+  }
+}
+
 TEST(MouseInterpreterTest, JankyScrollTest) {
   HardwareProperties hwprops = make_hwprops_for_mouse(1, 0);
   MouseInterpreter mi(nullptr, nullptr);

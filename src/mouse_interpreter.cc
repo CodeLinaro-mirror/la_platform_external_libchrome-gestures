@@ -6,6 +6,9 @@
 
 #include <math.h>
 
+#include <algorithm>
+#include <iterator>
+
 #include "include/logging.h"
 #include "include/macros.h"
 #include "include/tracer.h"
@@ -234,14 +237,24 @@ void MouseInterpreter::InterpretScrollWheelEvent(const HardwareState& hwstate,
     }
     last_wheels->insert(last_wheels->begin(), current_wheel);
 
-    // When scroll acceleration is off, the scroll factor does not relate to
-    // scroll velocity. It's simply a constant multiplier to the wheel value.
-    const double unaccel_scroll_factors[] = { 20.0, 36.0, 72.0, 112.0, 164.0 };
-
-    float offset = current_wheel.change * (
-      scroll_acceleration_.val_?
-      ComputeScrollAccelFactor(velocity) :
-      unaccel_scroll_factors[scroll_sensitivity_.val_ - 1]);
+    float offset;
+    if (scroll_acceleration_.val_) {
+      offset = current_wheel.change * ComputeScrollAccelFactor(velocity);
+    } else {
+      // When scroll acceleration is off, the scroll factor does not relate to
+      // scroll velocity. It's simply a constant multiplier to the wheel value.
+      // Pixels per notch for levels 1-5 (default 3). Levels 1-3 were tuned from
+      // user feedback. Levels 4 and 5 each double the previous level, so the
+      // range is balanced: level 5 is 4x the default, level 1 is 3.6x smaller.
+      static const double unaccel_scroll_factors[] =
+          { 20.0, 36.0, 72.0, 144.0, 288.0 };
+      // Clamp so that out-of-range values can't index outside the table.
+      const int unaccel_factor_index =
+          std::clamp(scroll_sensitivity_.val_, 1,
+                     static_cast<int>(std::size(unaccel_scroll_factors))) - 1;
+      offset =
+          current_wheel.change * unaccel_scroll_factors[unaccel_factor_index];
+    }
 
     if (is_vertical) {
       // For historical reasons the vertical wheel (REL_WHEEL) is inverted
