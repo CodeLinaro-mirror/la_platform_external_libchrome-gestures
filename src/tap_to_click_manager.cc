@@ -231,6 +231,16 @@ bool TapRecord::MinTapPressureMet() const {
   return t5r2_ || !min_tap_pressure_met_.empty();
 }
 
+bool TapRecord::ActiveMinTapPressureMet() const {
+  if (t5r2_)
+    return t5r2_touched_size_ > t5r2_released_size_;
+  for (short tracking_id : min_tap_pressure_met_) {
+    if (!SetContainsValue(released_, tracking_id))
+      return true;
+  }
+  return false;
+}
+
 bool TapRecord::FingersBelowMaxAge() const {
   return fingers_below_max_age_;
 }
@@ -274,6 +284,8 @@ TapToClickManager::TapToClickManager(
       tap_drag_timeout_(prop_reg, "Tap Drag Timeout", 0.3),
       tap_drag_enable_(prop_reg, "Tap Drag Enable", false),
       drag_lock_enable_(prop_reg, "Tap Drag Lock Enable", false),
+      long_press_drag_enable_(prop_reg, "Long Press Drag Enable", false),
+      long_press_drag_timeout_(prop_reg, "Long Press Drag Timeout", 0.2),
       tap_drag_stationary_time_(prop_reg, "Tap Drag Stationary Time", 0),
       tap_move_dist_(prop_reg, "Tap Move Distance", 2.0),
       tap_min_pressure_(prop_reg, "Tap Minimum Pressure", 25.0),
@@ -312,6 +324,20 @@ stime_t TapToClickManager::TimeoutForTtcState(TapToClickState state) const {
       Err("Unknown TapToClickState %u!", static_cast<unsigned>(state));
       return 0.0;
   }
+}
+
+stime_t TapToClickManager::LongPressDragTimeout() const {
+  return std::max(tap_timeout_.val_, long_press_drag_timeout_.val_);
+}
+
+bool TapToClickManager::CanLongPressDrag() const {
+  return long_press_drag_enable_.val_ &&
+         state_entered_time_ >= 0.0 &&
+         tap_record_.TapBegan() &&
+         !tap_record_.TapComplete() &&
+         tap_record_.TapType() == GESTURES_BUTTON_LEFT &&
+         tap_record_.ActiveMinTapPressureMet() &&
+         (tap_record_.is_t5r2() || prev_tap_gs_fingers_.size() == 1);
 }
 
 void TapToClickManager::SetTapToClickState(TapToClickState state, stime_t now) {
@@ -434,7 +460,8 @@ void TapToClickManager::UpdateTapState(
     }
   }
 
-  prev_tap_gs_fingers_ = tap_gs_fingers;
+  if (hwstate)
+    prev_tap_gs_fingers_ = tap_gs_fingers;
 
   // The state machine:
 
@@ -447,9 +474,10 @@ void TapToClickManager::UpdateTapState(
   //       ↓
   //    [Idle**] <----------------------------------------------------------,
   //       ↓ added finger(s)                                                ^
-  //  ,>[FirstTapBegan] -<right click: send right click, timeout/movement>->|
+  //  ,>[FirstTapBegan*]-<right click: send right click, timeout/movement>->|
+  //  |    | `--<long press timeout: send button down; goto Drag>           |
   //  |    ↓ released all fingers                                           |
-  // ,->[TapComplete*] --<timeout: send click>----------------------------->|
+  // ,+>[TapComplete*] --<timeout: send click>----------------------------->|
   // ||    | | two finger touching: send left click.                        |
   // |'<---+-'                                                              ^
   // |     ↓ add finger(s)                                                  |
@@ -468,10 +496,12 @@ void TapToClickManager::UpdateTapState(
   // |     |  remove all fingers (non-left tap): send button up
   // '<----'
   //
-  // * When entering TapComplete or DragRelease, we set a timer, since
-  //   we will have no fingers on the pad and want to run possibly before
-  //   fingers are put on the pad. Note that we use different timeouts
-  //   based on which state we're in (tap_timeout_ or tap_drag_timeout_).
+  // * When entering TapComplete or DragRelease (or staying in FirstTapBegan
+  //   with long-press dragging enabled and viable), we set a timer, since
+  //   we may not receive new hardware states before the timeout expires.
+  //   Note that we use different timeouts based on which state we're in
+  //   (long_press_drag_timeout_ / tap_timeout_, inter_tap_timeout_, or
+  //   tap_drag_timeout_).
   // ** When entering idle, we reset the TapRecord.
 
   if (state_ != TapToClickState::kIdle)
@@ -498,18 +528,34 @@ void TapToClickManager::UpdateTapState(
           SetTapToClickState(TapToClickState::kFirstTapBegan, now);
       }
       break;
-    case TapToClickState::kFirstTapBegan:
-      if (is_timeout) {
-        SetTapToClickState(TapToClickState::kIdle, now);
-        break;
-      }
-      if (!hwstate) {
+    case TapToClickState::kFirstTapBegan: {
+      const stime_t long_press_deadline =
+          state_entered_time_ + LongPressDragTimeout();
+      const bool is_long_press_timeout =
+          long_press_drag_enable_.val_ && state_entered_time_ >= 0.0 &&
+          now >= long_press_deadline;
+      if (!is_timeout && !is_long_press_timeout && !hwstate) {
         Err("hwstate is null but not a timeout?!");
         break;
       }
-      tap_record_.Update(
-          *hwstate, state_buffer.Get(1), added_fingers,
-          removed_fingers, dead_fingers);
+      if (hwstate) {
+        tap_record_.Update(
+            *hwstate, state_buffer.Get(1), added_fingers,
+            removed_fingers, dead_fingers);
+      }
+      if (is_timeout || is_long_press_timeout) {
+        const bool can_long_press_drag =
+            CanLongPressDrag() &&
+            !(hwstate && tap_record_.Moving(*hwstate, tap_move_dist_.val_)) &&
+            added_fingers.empty();
+        if (!can_long_press_drag) {
+          SetTapToClickState(TapToClickState::kIdle, now);
+        } else if (is_long_press_timeout) {
+          *buttons_down = GESTURES_BUTTON_LEFT;
+          SetTapToClickState(TapToClickState::kDrag, now);
+        }
+        break;
+      }
       Log("TTC: Is tap? %d Is moving? %d",
           tap_record_.TapComplete(),
           tap_record_.Moving(*hwstate, tap_move_dist_.val_));
@@ -528,6 +574,7 @@ void TapToClickManager::UpdateTapState(
         SetTapToClickState(TapToClickState::kIdle, now);
       }
       break;
+    }
     case TapToClickState::kTapComplete:
       if (!added_fingers.empty()) {
         tap_record_.Clear();
@@ -668,6 +715,15 @@ void TapToClickManager::UpdateTapState(
     Log("TTC: New state: %s", TapToClickStateName(state_));
   // Take action based on new state:
   switch (state_) {
+    case TapToClickState::kFirstTapBegan:
+      if (CanLongPressDrag()) {
+        const stime_t long_press_deadline =
+            state_entered_time_ + LongPressDragTimeout();
+        if (long_press_deadline > now) {
+          *timeout = long_press_deadline - now;
+        }
+      }
+      break;
     case TapToClickState::kTapComplete:
       *timeout = TimeoutForTtcState(state_);
       break;

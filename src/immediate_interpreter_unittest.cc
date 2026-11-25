@@ -1638,6 +1638,10 @@ protected:
     ii_->tap_to_click_manager_.tap_drag_timeout_.val_ = 0.05;
     ii_->tap_to_click_manager_.tap_enable_.val_ = true;
     ii_->tap_to_click_manager_.tap_drag_enable_.val_ = tap_drag_enable_;
+    ii_->tap_to_click_manager_.long_press_drag_enable_.val_ =
+        long_press_drag_enable_;
+    ii_->tap_to_click_manager_.long_press_drag_timeout_.val_ =
+        long_press_drag_timeout_;
     ii_->tap_to_click_manager_.tap_move_dist_.val_ = 1.0;
     ii_->tap_to_click_manager_.tap_timeout_.val_ = tap_timeout_;
     ii_->tap_to_click_manager_.inter_tap_timeout_.val_ = 0.05;
@@ -1777,7 +1781,9 @@ protected:
 
   std::unique_ptr<ImmediateInterpreter> ii_;
   bool tap_drag_enable_ = true;
+  bool long_press_drag_enable_ = false;
   double tap_timeout_ = 0.05;
+  double long_press_drag_timeout_ = 0.10;
  private:
   const HardwareProperties hwprops_ = {
     .right = 200,
@@ -2003,6 +2009,389 @@ TEST_F(TapToClickStateMachineTest, OneFingerLongPress) {
     {make_hwstate(0.06, 0, 1, 1, &fs), -1, MkSet(91), 0, 0, kIdl, false},
     {make_hwstate(0.07, 0, 0, 0, nullptr), -1, MkSet(), 0, 0, kIdl, false},
   };
+  run_test(states);
+  run_test_with_added_resting_thumb(states);
+  run_test_without_pressure_data(states);
+  run_test_without_touch_cnt(states);
+}
+
+TEST_F(TapToClickStateMachineTest, OneFingerLongPressDrag) {
+  FingerState fs[] = {
+    {0, 0, 0, 0, 50, 0, 4, 4, 91, 0},
+    {0, 0, 0, 0, 50, 0, 6, 4, 91, 0},
+    {0, 0, 0, 0, 50, 0, 8, 4, 91, 0},
+  };
+  std::vector<HWStateGs> states = {
+    {make_hwstate(0.00, 0, 1, 1, &fs[0]), -1, MkSet(91), 0, 0, kFTB, true},
+    {make_hwstate(0.06, 0, 1, 1, &fs[0]), -1, MkSet(91), 0, 0, kFTB, true},
+    {make_hwstate(0.11, 0, 1, 1, &fs[0]), -1, MkSet(91), kBL, 0, kDrg, false},
+    {make_hwstate(0.12, 0, 1, 1, &fs[1]), -1, MkSet(91), 0, 0, kDrg, false},
+    {make_hwstate(0.13, 0, 1, 1, &fs[2]), -1, MkSet(91), 0, 0, kDrg, false},
+    {make_hwstate(0.14, 0, 0, 0, nullptr), -1, MkSet(), 0, 0, kDRl, true},
+    {make_hwstate(0.99, 0, 0, 0, nullptr), .99, MkSet(), 0, kBL, kIdl, false},
+  };
+  tap_timeout_ = 0.05;
+  long_press_drag_timeout_ = 0.10;
+  tap_drag_enable_ = false;
+  long_press_drag_enable_ = true;
+  run_test(states);
+  run_test_with_added_resting_thumb(states);
+  run_test_without_pressure_data(states);
+  run_test_without_touch_cnt(states);
+}
+
+TEST_F(TapToClickStateMachineTest,
+       OneFingerLongPressDragViaTimerAndImmediateRelease) {
+  FingerState fs = {0, 0, 0, 0, 50, 0, 4, 4, 91, 0};
+  std::vector<HWStateGs> states = {
+    {make_hwstate(0.00, 0, 1, 1, &fs), -1, MkSet(91), 0, 0, kFTB, true},
+    {make_hwstate(0.10, 0, 0, 0, nullptr), 0.10, MkSet(), kBL, 0, kDrg, false},
+    {make_hwstate(0.12, 0, 0, 0, nullptr), -1, MkSet(), 0, 0, kDRl, true},
+    {make_hwstate(0.99, 0, 0, 0, nullptr), 0.99, MkSet(), 0, kBL, kIdl, false},
+  };
+  tap_timeout_ = 0.05;
+  long_press_drag_timeout_ = 0.10;
+  tap_drag_enable_ = false;
+  long_press_drag_enable_ = true;
+  run_test(states);
+  run_test_with_added_resting_thumb(states);
+  run_test_without_pressure_data(states);
+  run_test_without_touch_cnt(states);
+}
+
+TEST_F(TapToClickStateMachineTest,
+       OneFingerLongPressReleasedBetweenTapAndLongPressTimeouts) {
+  FingerState fs = {0, 0, 0, 0, 50, 0, 4, 4, 91, 0};
+  std::vector<HWStateGs> states = {
+    {make_hwstate(0.00, 0, 1, 1, &fs), -1, MkSet(91), 0, 0, kFTB, true},
+    {make_hwstate(0.06, 0, 1, 1, &fs), -1, MkSet(91), 0, 0, kFTB, true},
+    {make_hwstate(0.08, 0, 0, 0, nullptr), -1, MkSet(), 0, 0, kIdl, false},
+  };
+  tap_timeout_ = 0.05;
+  long_press_drag_timeout_ = 0.10;
+  tap_drag_enable_ = false;
+  long_press_drag_enable_ = true;
+  run_test(states);
+  run_test_with_added_resting_thumb(states);
+  run_test_without_pressure_data(states);
+  run_test_without_touch_cnt(states);
+}
+
+TEST_F(TapToClickStateMachineTest,
+       OneFingerMoveBeforeLongPressTimeoutDoesNotDrag) {
+  FingerState fs[] = {
+    {0, 0, 0, 0, 50, 0, 4, 4, 95, 0},
+    {0, 0, 0, 0, 50, 0, 6, 4, 95, 0},
+    {0, 0, 0, 0, 50, 0, 8, 4, 95, 0},
+  };
+  std::vector<HWStateGs> states = {
+    {make_hwstate(0.00, 0, 1, 1, &fs[0]), -1, MkSet(95), 0, 0, kFTB, true},
+    {make_hwstate(0.06, 0, 1, 1, &fs[0]), -1, MkSet(95), 0, 0, kFTB, true},
+    {make_hwstate(0.08, 0, 1, 1, &fs[1]), -1, MkSet(95), 0, 0, kIdl, false},
+    {make_hwstate(0.09, 0, 1, 1, &fs[2]), -1, MkSet(95), 0, 0, kIdl, false},
+    {make_hwstate(0.10, 0, 0, 0, nullptr), -1, MkSet(), 0, 0, kIdl, false},
+  };
+  tap_timeout_ = 0.05;
+  long_press_drag_timeout_ = 0.10;
+  tap_drag_enable_ = false;
+  long_press_drag_enable_ = true;
+  run_test(states);
+  run_test_with_added_resting_thumb(states);
+  run_test_without_pressure_data(states);
+  run_test_without_touch_cnt(states);
+}
+
+TEST_F(TapToClickStateMachineTest,
+       OneFingerMoveAfterLongPressTimeoutDoesNotDrag) {
+  FingerState fs[] = {
+    {0, 0, 0, 0, 50, 0, 4, 4, 95, 0},
+    {0, 0, 0, 0, 50, 0, 6, 4, 95, 0},
+  };
+  std::vector<HWStateGs> states = {
+    {make_hwstate(0.00, 0, 1, 1, &fs[0]), -1, MkSet(95), 0, 0, kFTB, true},
+    {make_hwstate(0.06, 0, 1, 1, &fs[0]), -1, MkSet(95), 0, 0, kFTB, true},
+    {make_hwstate(0.11, 0, 1, 1, &fs[1]), -1, MkSet(95), 0, 0, kIdl, false},
+    {make_hwstate(0.12, 0, 0, 0, nullptr), -1, MkSet(), 0, 0, kIdl, false},
+  };
+  tap_timeout_ = 0.05;
+  long_press_drag_timeout_ = 0.10;
+  tap_drag_enable_ = false;
+  long_press_drag_enable_ = true;
+  run_test(states);
+  run_test_with_added_resting_thumb(states);
+  run_test_without_pressure_data(states);
+  run_test_without_touch_cnt(states);
+}
+
+TEST_F(TapToClickStateMachineTest,
+       OneFingerLowPressureLongPressDoesNotDrag) {
+  FingerState fs = {0, 0, 0, 0, 10, 0, 4, 4, 91, 0};
+  std::vector<HWStateGs> states = {
+    {make_hwstate(0.00, 0, 1, 1, &fs), -1, MkSet(91), 0, 0, kFTB, false},
+    {make_hwstate(0.06, 0, 1, 1, &fs), -1, MkSet(91), 0, 0, kIdl, false},
+    {make_hwstate(0.11, 0, 1, 1, &fs), -1, MkSet(91), 0, 0, kIdl, false},
+    {make_hwstate(0.12, 0, 0, 0, nullptr), -1, MkSet(), 0, 0, kIdl, false},
+  };
+  tap_timeout_ = 0.05;
+  long_press_drag_timeout_ = 0.10;
+  tap_drag_enable_ = false;
+  long_press_drag_enable_ = true;
+  run_test(states);
+  run_test_with_added_resting_thumb(states);
+  run_test_without_touch_cnt(states);
+}
+
+TEST_F(TapToClickStateMachineTest,
+       OneFingerPressureMetAfterTapTimeoutDrags) {
+  FingerState fs[] = {
+    {0, 0, 0, 0, 15, 0, 4, 4, 91, 0},
+    {0, 0, 0, 0, 50, 0, 4, 4, 91, 0},
+  };
+  std::vector<HWStateGs> states = {
+    {make_hwstate(0.00, 0, 1, 1, &fs[0]), -1, MkSet(91), 0, 0, kFTB, false},
+    {make_hwstate(0.06, 0, 1, 1, &fs[1]), -1, MkSet(91), 0, 0, kFTB, true},
+    {make_hwstate(0.10, 0, 0, 0, nullptr), 0.10, MkSet(), kBL, 0, kDrg, false},
+    {make_hwstate(0.12, 0, 0, 0, nullptr), -1, MkSet(), 0, 0, kDRl, true},
+    {make_hwstate(0.99, 0, 0, 0, nullptr), 0.99, MkSet(), 0, kBL, kIdl, false},
+  };
+  tap_timeout_ = 0.05;
+  long_press_drag_timeout_ = 0.10;
+  tap_drag_enable_ = false;
+  long_press_drag_enable_ = true;
+  run_test(states);
+  run_test_with_added_resting_thumb(states);
+  run_test_without_touch_cnt(states);
+}
+
+TEST_F(TapToClickStateMachineTest,
+       TwoFingerLongPressWithLongPressDragEnabledDoesNotDrag) {
+  FingerState fs[] = {
+    {0, 0, 0, 0, 50, 0, 4, 1, 97, 0},
+    {0, 0, 0, 0, 50, 0, 9, 1, 98, 0},
+  };
+  std::vector<HWStateGs> states = {
+    {make_hwstate(0.00, 0, 2, 2, &fs[0]), -1, MkSet(97, 98), 0, 0, kFTB, false},
+    {make_hwstate(0.06, 0, 2, 2, &fs[0]), -1, MkSet(97, 98), 0, 0, kIdl, false},
+    {make_hwstate(0.07, 0, 0, 0, nullptr), -1, MkSet(), 0, 0, kIdl, false},
+  };
+  tap_timeout_ = 0.05;
+  long_press_drag_timeout_ = 0.10;
+  tap_drag_enable_ = false;
+  long_press_drag_enable_ = true;
+  run_test(states);
+  run_test_with_added_resting_thumb(states);
+  run_test_without_pressure_data(states);
+  run_test_without_touch_cnt(states);
+}
+
+TEST_F(TapToClickStateMachineTest,
+       SecondFingerAddedAfterTapTimeoutCancelsLongPressDrag) {
+  FingerState fs[] = {
+    {0, 0, 0, 0, 50, 0, 4, 1, 97, 0},
+    {0, 0, 0, 0, 50, 0, 9, 1, 98, 0},
+  };
+  std::vector<HWStateGs> states = {
+    {make_hwstate(0.00, 0, 1, 1, &fs[0]), -1, MkSet(97), 0, 0, kFTB, true},
+    {make_hwstate(0.06, 0, 2, 2, &fs[0]), -1, MkSet(97, 98), 0, 0, kIdl, false},
+    {make_hwstate(0.11, 0, 2, 2, &fs[0]), -1, MkSet(97, 98), 0, 0, kIdl, false},
+    {make_hwstate(0.12, 0, 0, 0, nullptr), -1, MkSet(), 0, 0, kIdl, false},
+  };
+  tap_timeout_ = 0.05;
+  long_press_drag_timeout_ = 0.10;
+  tap_drag_enable_ = false;
+  long_press_drag_enable_ = true;
+  run_test(states);
+  run_test_with_added_resting_thumb(states);
+  run_test_without_pressure_data(states);
+  run_test_without_touch_cnt(states);
+}
+
+TEST_F(TapToClickStateMachineTest,
+       PressingFingerLiftedBeforeTapTimeoutWithLightContactDoesNotDrag) {
+  FingerState fs[] = {
+    {0, 0, 0, 0, 50, 0, 4, 1, 97, 0},
+    {0, 0, 0, 0,  3, 0, 9, 1, 98, 0},
+  };
+  std::vector<HWStateGs> states = {
+    {make_hwstate(0.00, 0, 1, 1, &fs[0]), -1, MkSet(97), 0, 0, kFTB, true},
+    {make_hwstate(0.01, 0, 2, 2, &fs[0]), -1, MkSet(97, 98), 0, 0, kFTB, false},
+    {make_hwstate(0.02, 0, 1, 1, &fs[1]), -1, MkSet(98), 0, 0, kFTB, false},
+    {make_hwstate(0.11, 0, 1, 1, &fs[1]), -1, MkSet(98), 0, 0, kIdl, false},
+    {make_hwstate(0.12, 0, 0, 0, nullptr), -1, MkSet(), 0, 0, kIdl, false},
+  };
+  tap_timeout_ = 0.05;
+  long_press_drag_timeout_ = 0.10;
+  tap_drag_enable_ = false;
+  long_press_drag_enable_ = true;
+  run_test(states);
+  run_test_with_added_resting_thumb(states);
+  run_test_without_touch_cnt(states);
+}
+
+TEST_F(TapToClickStateMachineTest,
+       SecondFarFingerBeforeTapTimeoutCancelsLongPressDrag) {
+  FingerState fs[] = {
+    {0, 0, 0, 0, 50, 0,   4,   4, 97, 0},
+    {0, 0, 0, 0, 50, 0, 180, 180, 98, 0},
+  };
+  std::vector<HWStateGs> states = {
+    {make_hwstate(0.00, 0, 1, 1, &fs[0]), -1, MkSet(97), 0, 0, kFTB, true},
+    {make_hwstate(0.02, 0, 2, 2, &fs[0]), -1, MkSet(97, 98), 0, 0, kFTB, false},
+    {make_hwstate(0.06, 0, 2, 2, &fs[0]), -1, MkSet(97, 98), 0, 0, kIdl, false},
+    {make_hwstate(0.11, 0, 2, 2, &fs[0]), -1, MkSet(97, 98), 0, 0, kIdl, false},
+    {make_hwstate(0.12, 0, 0, 0, nullptr), -1, MkSet(), 0, 0, kIdl, false},
+  };
+  tap_timeout_ = 0.05;
+  long_press_drag_timeout_ = 0.10;
+  tap_drag_enable_ = false;
+  long_press_drag_enable_ = true;
+  run_test(states);
+  run_test_with_added_resting_thumb(states);
+  run_test_without_pressure_data(states);
+  run_test_without_touch_cnt(states);
+}
+
+TEST_F(TapToClickStateMachineTest,
+       UnrelatedDeadFingerAfterTapTimeoutDoesNotCancelLongPressDrag) {
+  FingerState fs[] = {
+    {0, 0, 0, 0, 50, 0,   4,   4, 97, 0},
+    {0, 0, 0, 0, 50, 0, 180, 180, 98, 0},
+  };
+  std::vector<HWStateGs> states = {
+    {make_hwstate(0.00, 0, 1, 1, &fs[0]), -1, MkSet(97), 0, 0, kFTB, true},
+    {make_hwstate(0.02, 0, 2, 2, &fs[0]), -1, MkSet(97, 98), 0, 0, kFTB, false},
+    {make_hwstate(0.06, 0, 2, 2, &fs[0]), -1, MkSet(97), 0, 0, kFTB, true},
+    {make_hwstate(0.10, 0, 0, 0, nullptr), 0.10, MkSet(), kBL, 0, kDrg, false},
+    {make_hwstate(0.12, 0, 1, 1, &fs[1]), -1, MkSet(), 0, 0, kDRl, true},
+    {make_hwstate(0.99, 0, 0, 0, nullptr), 0.99, MkSet(), 0, kBL, kIdl, false},
+  };
+  tap_timeout_ = 0.05;
+  long_press_drag_timeout_ = 0.10;
+  tap_drag_enable_ = false;
+  long_press_drag_enable_ = true;
+  run_test(states);
+  run_test_with_added_resting_thumb(states);
+  run_test_without_pressure_data(states);
+  run_test_without_touch_cnt(states);
+}
+
+TEST_F(TapToClickStateMachineTest,
+       OneFingerLongPressDragWithTapDragEnabled) {
+  FingerState fs[] = {
+    {0, 0, 0, 0, 50, 0, 4, 4, 91, 0},
+    {0, 0, 0, 0, 50, 0, 6, 4, 91, 0},
+  };
+  std::vector<HWStateGs> states = {
+    {make_hwstate(0.00, 0, 1, 1, &fs[0]), -1, MkSet(91), 0, 0, kFTB, true},
+    {make_hwstate(0.10, 0, 0, 0, nullptr), 0.10, MkSet(), kBL, 0, kDrg, false},
+    {make_hwstate(0.12, 0, 1, 1, &fs[1]), -1, MkSet(91), 0, 0, kDrg, false},
+    {make_hwstate(0.14, 0, 0, 0, nullptr), -1, MkSet(), 0, 0, kDRl, true},
+    {make_hwstate(0.99, 0, 0, 0, nullptr), 0.99, MkSet(), 0, kBL, kIdl, false},
+  };
+  tap_timeout_ = 0.05;
+  long_press_drag_timeout_ = 0.10;
+  tap_drag_enable_ = true;
+  long_press_drag_enable_ = true;
+  run_test(states);
+  run_test_with_added_resting_thumb(states);
+  run_test_without_pressure_data(states);
+  run_test_without_touch_cnt(states);
+}
+
+TEST_F(TapToClickStateMachineTest,
+       OneFingerTapWithTapDragAndLongPressDragEnabled) {
+  FingerState fs = {0, 0, 0, 0, 50, 0, 4, 4, 91, 0};
+  std::vector<HWStateGs> states = {
+    {make_hwstate(0.00, 0, 1, 1, &fs), -1, MkSet(91), 0, 0, kFTB, true},
+    {make_hwstate(0.01, 0, 0, 0, nullptr), -1, MkSet(), 0, 0, kTpC, true},
+    {make_hwstate(0.07, 0, 0, 0, nullptr), 0.07, MkSet(), kBL, kBL, kIdl,
+      false},
+  };
+  tap_timeout_ = 0.05;
+  long_press_drag_timeout_ = 0.10;
+  tap_drag_enable_ = true;
+  long_press_drag_enable_ = true;
+  run_test(states);
+  run_test_with_added_resting_thumb(states);
+  run_test_without_pressure_data(states);
+  run_test_without_touch_cnt(states);
+}
+
+TEST_F(TapToClickStateMachineTest,
+       OneFingerTapWhenTapTimeoutExceedsLongPressTimeout) {
+  FingerState fs = {0, 0, 0, 0, 50, 0, 4, 4, 91, 0};
+  std::vector<HWStateGs> states = {
+    {make_hwstate(0.00, 0, 1, 1, &fs), -1, MkSet(91), 0, 0, kFTB, true},
+    {make_hwstate(0.11, 0, 1, 1, &fs), -1, MkSet(91), 0, 0, kFTB, true},
+    {make_hwstate(0.12, 0, 0, 0, nullptr), -1, MkSet(), kBL, kBL, kIdl, false},
+  };
+  tap_timeout_ = 0.15;
+  long_press_drag_timeout_ = 0.10;
+  tap_drag_enable_ = false;
+  long_press_drag_enable_ = true;
+  run_test(states);
+  run_test_with_added_resting_thumb(states);
+  run_test_without_pressure_data(states);
+  run_test_without_touch_cnt(states);
+}
+
+TEST_F(TapToClickStateMachineTest,
+       OneFingerLongPressDragWhenTapTimeoutExceedsLongPressTimeout) {
+  FingerState fs[] = {
+    {0, 0, 0, 0, 50, 0, 4, 4, 91, 0},
+    {0, 0, 0, 0, 50, 0, 6, 4, 91, 0},
+  };
+  std::vector<HWStateGs> states = {
+    {make_hwstate(0.00, 0, 1, 1, &fs[0]), -1, MkSet(91), 0, 0, kFTB, true},
+    {make_hwstate(0.11, 0, 1, 1, &fs[0]), -1, MkSet(91), 0, 0, kFTB, true},
+    {make_hwstate(0.16, 0, 1, 1, &fs[0]), -1, MkSet(91), kBL, 0, kDrg, false},
+    {make_hwstate(0.17, 0, 1, 1, &fs[1]), -1, MkSet(91), 0, 0, kDrg, false},
+    {make_hwstate(0.18, 0, 0, 0, nullptr), -1, MkSet(), 0, 0, kDRl, true},
+    {make_hwstate(0.99, 0, 0, 0, nullptr), .99, MkSet(), 0, kBL, kIdl, false},
+  };
+  tap_timeout_ = 0.15;
+  long_press_drag_timeout_ = 0.10;
+  tap_drag_enable_ = false;
+  long_press_drag_enable_ = true;
+  run_test(states);
+  run_test_with_added_resting_thumb(states);
+  run_test_without_pressure_data(states);
+  run_test_without_touch_cnt(states);
+}
+
+TEST_F(TapToClickStateMachineTest,
+       OneFingerLongPressDragViaTimerWhenTapTimeoutExceedsLongPressTimeout) {
+  FingerState fs = {0, 0, 0, 0, 50, 0, 4, 4, 91, 0};
+  std::vector<HWStateGs> states = {
+    {make_hwstate(0.00, 0, 1, 1, &fs), -1, MkSet(91), 0, 0, kFTB, true},
+    {make_hwstate(0.15, 0, 0, 0, nullptr), 0.15, MkSet(), kBL, 0, kDrg, false},
+    {make_hwstate(0.17, 0, 0, 0, nullptr), -1, MkSet(), 0, 0, kDRl, true},
+    {make_hwstate(0.99, 0, 0, 0, nullptr), 0.99, MkSet(), 0, kBL, kIdl, false},
+  };
+  tap_timeout_ = 0.15;
+  long_press_drag_timeout_ = 0.10;
+  tap_drag_enable_ = false;
+  long_press_drag_enable_ = true;
+  run_test(states);
+  run_test_with_added_resting_thumb(states);
+  run_test_without_pressure_data(states);
+  run_test_without_touch_cnt(states);
+}
+
+TEST_F(TapToClickStateMachineTest,
+       OneFingerLongPressDragTimeoutExceedsTapMaxFingerAge) {
+  FingerState fs = {0, 0, 0, 0, 50, 0, 4, 4, 91, 0};
+  std::vector<HWStateGs> states = {
+    {make_hwstate(0.00, 0, 1, 1, &fs), -1, MkSet(91), 0, 0, kFTB, true},
+    {make_hwstate(1.30, 0, 1, 1, &fs), -1, MkSet(91), 0, 0, kFTB, true},
+    {make_hwstate(1.50, 0, 0, 0, nullptr), 1.50, MkSet(), kBL, 0, kDrg, false},
+    {make_hwstate(1.52, 0, 0, 0, nullptr), -1, MkSet(), 0, 0, kDRl, true},
+    {make_hwstate(2.00, 0, 0, 0, nullptr), 2.00, MkSet(), 0, kBL, kIdl, false},
+  };
+  tap_timeout_ = 0.05;
+  long_press_drag_timeout_ = 1.50;
+  tap_drag_enable_ = false;
+  long_press_drag_enable_ = true;
   run_test(states);
   run_test_with_added_resting_thumb(states);
   run_test_without_pressure_data(states);

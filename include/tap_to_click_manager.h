@@ -56,7 +56,11 @@ class TapRecord {
   int TapType() const;
   // Returns true if any contact has met the minimum pressure threshold.
   bool MinTapPressureMet() const;
+  // Returns true if any active (unreleased) contact has met the minimum
+  // pressure threshold.
+  bool ActiveMinTapPressureMet() const;
   bool FingersBelowMaxAge() const;
+  bool is_t5r2() const { return t5r2_; }
 
  private:
   void NoteTouch(short the_id, const FingerState& fs);
@@ -183,6 +187,8 @@ class TapToClickManager {
 
  private:
   stime_t TimeoutForTtcState(TapToClickState state) const;
+  stime_t LongPressDragTimeout() const;
+  bool CanLongPressDrag() const;
   void SetTapToClickState(TapToClickState state, stime_t now);
 
   // Returns true iff the given finger is too close to any other finger to
@@ -241,6 +247,11 @@ class TapToClickManager {
   BoolProperty tap_drag_enable_;
   // True if drag lock is enabled.
   BoolProperty drag_lock_enable_;
+  // True if long-press dragging is enabled (requires tap_enable_ to be true).
+  BoolProperty long_press_drag_enable_;
+  // Time [s] a finger must be held down before a long-press drag begins
+  // (clamped to at least tap_timeout_).
+  DoubleProperty long_press_drag_timeout_;
   // Time [s] the finger has to be stationary to be considered dragging.
   DoubleProperty tap_drag_stationary_time_;
   // Distance [mm] a finger can move and still register a tap.
